@@ -1,0 +1,64 @@
+name: Build state maps
+
+# Every month, and whenever started by hand: every state's map is rebuilt from fresh OpenStreetMap data and the
+# Census town and ZIP code lists, and put on the "maps" release, one file per state. Map Explorer downloads them
+# from there (M, then Download or update maps) and checks once a week for newer ones.
+on:
+  schedule:
+    - cron: "23 8 1 * *"
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Make sure the maps release is there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view maps > /dev/null 2>&1 || gh release create maps --title "State maps" --notes "One map file per state for Map Explorer, rebuilt every month. Streets and landmarks: OpenStreetMap contributors (ODbL). Towns, ZIP codes, state and county outlines: US Census Bureau."
+
+  maps:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        region: ["New England", "Middle Atlantic", "East North Central", "West North Central", "South Atlantic", "East South Central", "West South Central", "Mountain", "Pacific"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the source
+        run: unzip -q mapexplorer-source.zip -d src
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Keep the built parts between builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/mapexplorer -> target
+          shared-key: packer
+      - name: Build the map maker
+        working-directory: src/mapexplorer
+        run: cargo build -p mapx-pack --release
+      - name: Get the Census towns and ZIP codes
+        run: |
+          curl -fsSL --retry 3 -o places.zip https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_place_national.zip
+          curl -fsSL --retry 3 -o zcta.zip https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_zcta_national.zip
+          unzip -q -o places.zip && unzip -q -o zcta.zip
+      - name: Make the maps
+        run: |
+          bash src/mapexplorer/tools/build_region.sh "${{ matrix.region }}" "$PWD/src/mapexplorer/target/release/mapx-pack" "$PWD/2026_Gaz_place_national.txt" "$PWD/2026_Gaz_zcta_national.txt" "out"
+      - name: Put each state's map on the maps release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd out
+          for f in *.mapdata; do
+            name="$(echo "$f" | tr ' ' '-')"
+            [ "$f" = "$name" ] || mv "$f" "$name"
+            gh release upload maps "$name" --clobber
+          done
