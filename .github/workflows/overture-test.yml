@@ -33,4 +33,6 @@ jobs:
           ls -la *.mapdata
       - name: Real Oklahoma tests on the new map
         working-directory: src/mapexplorer
-        run: MAPX_PACK="$GITHUB_WORKSPACE/Oklahoma.mapdata" cargo test --release -p mapx-geo --test oklahoma -- --nocapture --test-threads 1 2>&1 | tail -60
+        run: |
+          MAPX_PACK="$GITHUB_WORKSPACE/Oklahoma.mapdata" cargo test --release -p mapx-geo --test oklahoma buildings -- --nocapture || true
+          MAPX_PACK="$GITHUB_WORKSPACE/Oklahoma.mapdata" cargo test --release -p mapx-geo --test oklahoma -- --test-threads 1
