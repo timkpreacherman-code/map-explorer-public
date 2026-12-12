@@ -1,7 +1,7 @@
 name: Try Overture Maps
 
-# A quick check, run by hand: gets Overture's places, addresses and buildings for a small box around Stigler,
-# Oklahoma, and for all of Oklahoma, makes the Oklahoma map with the places and addresses, and shows what came out.
+# A quick check, run by hand: makes the Oklahoma map with Overture's places, addresses and buildings, shows how big
+# it is, and runs the real-Oklahoma tests on it (including a walk past buildings in Stigler).
 on:
   workflow_dispatch:
 
@@ -18,11 +18,6 @@ jobs:
           workspaces: src/mapexplorer -> target
           shared-key: packer
       - run: pip install duckdb
-      - name: Small box around Stigler
-        run: |
-          python3 src/mapexplorer/tools/overture.py -95.10 35.22 -95.02 35.29 p.tsv a.tsv b.tsv
-          wc -l p.tsv a.tsv b.tsv; head -40 p.tsv; head -15 a.tsv; head -30 b.tsv
-          echo "Building kinds:"; cut -f3 b.tsv | sort | uniq -c | sort -rn | head -30
       - name: Build the map maker
         working-directory: src/mapexplorer
         run: cargo build -p mapx-pack --release
@@ -33,9 +28,9 @@ jobs:
           unzip -q -o places.zip && unzip -q -o zcta.zip
           pack="$PWD/src/mapexplorer/target/release/mapx-pack"
           curl -fsSL --retry 8 --retry-delay 30 --retry-all-errors -o ok.osm.pbf https://download.geofabrik.de/north-america/us/oklahoma-latest.osm.pbf
-          time python3 src/mapexplorer/tools/overture.py $("$pack" bounds OK) op.tsv oa.tsv ob.tsv
-          wc -l op.tsv oa.tsv ob.tsv; ls -la ob.tsv; gzip -k ob.tsv; ls -la ob.tsv.gz
-          echo "Oklahoma building kinds:"; cut -f3 ob.tsv | sort | uniq -c | sort -rn | head -40
-          "$pack" OK ok.osm.pbf 2026_Gaz_place_national.txt 2026_Gaz_zcta_national.txt Oklahoma-plain.mapdata
-          time "$pack" OK ok.osm.pbf 2026_Gaz_place_national.txt 2026_Gaz_zcta_national.txt Oklahoma.mapdata op.tsv oa.tsv
+          python3 src/mapexplorer/tools/overture.py $("$pack" bounds OK) op.tsv oa.tsv ob.tsv
+          "$pack" OK ok.osm.pbf 2026_Gaz_place_national.txt 2026_Gaz_zcta_national.txt Oklahoma.mapdata op.tsv oa.tsv ob.tsv
           ls -la *.mapdata
+      - name: Real Oklahoma tests on the new map
+        working-directory: src/mapexplorer
+        run: MAPX_PACK="$GITHUB_WORKSPACE/Oklahoma.mapdata" cargo test --release -p mapx-geo --test oklahoma -- --nocapture --test-threads 1 2>&1 | tail -60
