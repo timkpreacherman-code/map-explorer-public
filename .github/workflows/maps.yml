@@ -1,11 +1,12 @@
 name: Build state maps
 
-# Every month, and whenever started by hand: every state's map is rebuilt from fresh OpenStreetMap data and the
-# Census town and ZIP code lists, and put on the "maps" release, one file per state. Map Explorer downloads them
-# from there (M, then Download or update maps) and checks once a week for newer ones.
+# Every week, and whenever started by hand: every state's map is rebuilt from that day's OpenStreetMap data, the
+# newest Overture Maps businesses and addresses, and the Census town and ZIP code lists, and put on the "maps"
+# release, one file per state. Map Explorer downloads them from there (M, then Download or update maps) and checks
+# once a week for newer ones.
 on:
   schedule:
-    - cron: "23 8 1 * *"
+    - cron: "23 8 * * 0"
   workflow_dispatch:
 
 jobs:
@@ -19,7 +20,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release view maps > /dev/null 2>&1 || gh release create maps --title "State maps" --notes "One map file per state for Map Explorer, rebuilt every month. Streets and landmarks: OpenStreetMap contributors (ODbL). Towns, ZIP codes, state and county outlines: US Census Bureau."
+          gh release view maps > /dev/null 2>&1 || gh release create maps --title "State maps" --notes "One map file per state for Map Explorer, rebuilt every week. Streets, landmarks and addresses: OpenStreetMap contributors (ODbL). More businesses and addresses: Overture Maps Foundation (CDLA Permissive 2.0, Apache 2.0 and the address sources' own licenses; see docs.overturemaps.org/attribution). Towns, ZIP codes, state and county outlines: US Census Bureau."
 
   maps:
     needs: release
@@ -43,6 +44,8 @@ jobs:
       - name: Build the map maker
         working-directory: src/mapexplorer
         run: cargo build -p mapx-pack --release
+      - name: Get the reader for Overture Maps
+        run: pip install duckdb
       - name: Get the Census towns and ZIP codes
         run: |
           curl -fsSL --retry 3 -o places.zip https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_place_national.zip
@@ -57,6 +60,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd out
+          gh release edit maps --notes "One map file per state for Map Explorer, rebuilt every week. Streets, landmarks and addresses: OpenStreetMap contributors (ODbL). More businesses and addresses: Overture Maps Foundation (CDLA Permissive 2.0, Apache 2.0 and the address sources' own licenses; see docs.overturemaps.org/attribution). Towns, ZIP codes, state and county outlines: US Census Bureau. Last built $(date -u +%Y-%m-%d)."
           for f in *.mapdata; do
             name="$(echo "$f" | tr ' ' '-')"
             [ "$f" = "$name" ] || mv "$f" "$name"

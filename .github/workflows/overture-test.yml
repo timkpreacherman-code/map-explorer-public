@@ -1,0 +1,41 @@
+name: Try Overture Maps
+
+# A quick check, run by hand: gets Overture's places, addresses and buildings for a small box around Stigler,
+# Oklahoma, and for all of Oklahoma, makes the Oklahoma map with the places and addresses, and shows what came out.
+on:
+  workflow_dispatch:
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the source
+        run: unzip -q mapexplorer-source.zip -d src
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/mapexplorer -> target
+          shared-key: packer
+      - run: pip install duckdb
+      - name: Small box around Stigler
+        run: |
+          python3 src/mapexplorer/tools/overture.py -95.10 35.22 -95.02 35.29 p.tsv a.tsv b.tsv
+          wc -l p.tsv a.tsv b.tsv; head -40 p.tsv; head -15 a.tsv; head -30 b.tsv
+          echo "Building kinds:"; cut -f3 b.tsv | sort | uniq -c | sort -rn | head -30
+      - name: Build the map maker
+        working-directory: src/mapexplorer
+        run: cargo build -p mapx-pack --release
+      - name: Oklahoma map with Overture
+        run: |
+          curl -fsSL -o places.zip https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_place_national.zip
+          curl -fsSL -o zcta.zip https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_zcta_national.zip
+          unzip -q -o places.zip && unzip -q -o zcta.zip
+          pack="$PWD/src/mapexplorer/target/release/mapx-pack"
+          curl -fsSL --retry 8 --retry-delay 30 --retry-all-errors -o ok.osm.pbf https://download.geofabrik.de/north-america/us/oklahoma-latest.osm.pbf
+          time python3 src/mapexplorer/tools/overture.py $("$pack" bounds OK) op.tsv oa.tsv ob.tsv
+          wc -l op.tsv oa.tsv ob.tsv; ls -la ob.tsv; gzip -k ob.tsv; ls -la ob.tsv.gz
+          echo "Oklahoma building kinds:"; cut -f3 ob.tsv | sort | uniq -c | sort -rn | head -40
+          "$pack" OK ok.osm.pbf 2026_Gaz_place_national.txt 2026_Gaz_zcta_national.txt Oklahoma-plain.mapdata
+          time "$pack" OK ok.osm.pbf 2026_Gaz_place_national.txt 2026_Gaz_zcta_national.txt Oklahoma.mapdata op.tsv oa.tsv
+          ls -la *.mapdata
